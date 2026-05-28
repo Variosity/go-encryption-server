@@ -1,0 +1,573 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CIPHER — AES-256-GCM</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg:        #05080f;
+    --surface:   #0b0f1a;
+    --panel:     #0f1422;
+    --border:    #1a2235;
+    --border-hi: #243048;
+    --accent:    #0af;
+    --accent-dim:#0af3;
+    --danger:    #ff3e5e;
+    --success:   #00e676;
+    --text:      #c8d8f0;
+    --muted:     #3a4f6a;
+    --label:     #5a7fa0;
+    --font:      'JetBrains Mono', monospace;
+  }
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  html { scroll-behavior: smooth; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font);
+    font-size: 13px;
+    line-height: 1.6;
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* ── GRID NOISE ── */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background-image:
+      linear-gradient(var(--border) 1px, transparent 1px),
+      linear-gradient(90deg, var(--border) 1px, transparent 1px);
+    background-size: 40px 40px;
+    opacity: 0.25;
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  /* ── SCANLINE ── */
+  body::after {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background: repeating-linear-gradient(
+      0deg,
+      transparent,
+      transparent 2px,
+      rgba(0,0,0,0.07) 2px,
+      rgba(0,0,0,0.07) 4px
+    );
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .wrap {
+    position: relative;
+    z-index: 1;
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: 0 24px 60px;
+  }
+
+  /* ── HEADER ── */
+  header {
+    position: relative;
+    padding: 48px 0 40px;
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    border-bottom: 1px solid var(--border);
+    margin-bottom: 40px;
+  }
+
+  .logo {
+    font-size: 28px;
+    font-weight: 700;
+    letter-spacing: 0.2em;
+    color: #fff;
+    text-transform: uppercase;
+  }
+  .logo span { color: var(--accent); }
+
+  .badge {
+    font-size: 10px;
+    letter-spacing: 0.15em;
+    color: var(--label);
+    text-transform: uppercase;
+    border: 1px solid var(--border-hi);
+    padding: 4px 10px;
+    border-radius: 2px;
+  }
+  .badge::before {
+    content: '●';
+    color: var(--success);
+    margin-right: 6px;
+    animation: pulse 2s ease-in-out infinite;
+  }
+
+  @keyframes pulse {
+    0%, 100% { opacity: 1; }
+    50%       { opacity: 0.3; }
+  }
+
+  /* ── MAIN GRID ── */
+  .grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 20px;
+  }
+
+  @media (max-width: 700px) {
+    .grid { grid-template-columns: 1fr; }
+  }
+
+  /* ── PANEL ── */
+  .panel {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    overflow: hidden;
+    transition: border-color 0.2s;
+  }
+  .panel:focus-within { border-color: var(--border-hi); }
+
+  .panel-head {
+    padding: 14px 20px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    background: var(--surface);
+  }
+
+  .panel-head .icon {
+    width: 28px;
+    height: 28px;
+    border-radius: 3px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 13px;
+    flex-shrink: 0;
+  }
+  .encrypt .icon { background: #0af1; color: var(--accent); }
+  .decrypt .icon { background: #0af1; color: var(--accent); }
+
+  .panel-title {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+    color: #fff;
+  }
+  .panel-sub {
+    font-size: 10px;
+    color: var(--label);
+    letter-spacing: 0.05em;
+    margin-top: 1px;
+  }
+
+  .panel-body { padding: 20px; }
+
+  /* ── FORM ELEMENTS ── */
+  label {
+    display: block;
+    font-size: 10px;
+    font-weight: 500;
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+    color: var(--label);
+    margin-bottom: 6px;
+  }
+
+  textarea, input[type="text"] {
+    width: 100%;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 3px;
+    color: var(--text);
+    font-family: var(--font);
+    font-size: 12px;
+    padding: 10px 12px;
+    outline: none;
+    resize: vertical;
+    transition: border-color 0.15s;
+    line-height: 1.5;
+  }
+  textarea:focus, input[type="text"]:focus {
+    border-color: var(--accent-dim);
+  }
+  textarea { min-height: 90px; }
+
+  .field { margin-bottom: 16px; }
+  .field:last-child { margin-bottom: 0; }
+
+  /* ── BUTTON ── */
+  button {
+    font-family: var(--font);
+    cursor: pointer;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+    border: none;
+    border-radius: 3px;
+    transition: all 0.15s;
+  }
+
+  .btn-primary {
+    width: 100%;
+    padding: 12px;
+    background: var(--accent);
+    color: #000;
+    margin-top: 4px;
+  }
+  .btn-primary:hover  { background: #2bcfff; }
+  .btn-primary:active { transform: scale(0.99); }
+  .btn-primary:disabled {
+    background: var(--muted);
+    color: var(--label);
+    cursor: not-allowed;
+  }
+
+  .btn-copy {
+    padding: 4px 10px;
+    background: transparent;
+    color: var(--label);
+    border: 1px solid var(--border);
+    font-size: 9px;
+  }
+  .btn-copy:hover  { color: var(--accent); border-color: var(--accent-dim); }
+  .btn-copy.copied { color: var(--success); border-color: var(--success); }
+
+  .btn-transfer {
+    width: 100%;
+    padding: 9px;
+    background: transparent;
+    color: var(--accent);
+    border: 1px solid var(--accent-dim);
+    margin-top: 16px;
+  }
+  .btn-transfer:hover {
+    background: var(--accent-dim);
+    border-color: var(--accent);
+  }
+
+  /* ── OUTPUT FIELDS ── */
+  .output-group {
+    margin-top: 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    opacity: 0;
+    transform: translateY(6px);
+    transition: opacity 0.3s, transform 0.3s;
+    pointer-events: none;
+  }
+  .output-group.visible {
+    opacity: 1;
+    transform: none;
+    pointer-events: auto;
+  }
+
+  .output-divider {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 16px 0 4px;
+  }
+
+  .output-label-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 5px;
+  }
+
+  .output-value {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 3px;
+    padding: 8px 12px;
+    font-size: 11px;
+    color: var(--accent);
+    word-break: break-all;
+    letter-spacing: 0.03em;
+    line-height: 1.7;
+    min-height: 38px;
+  }
+
+  /* ── LOADING ── */
+  .spinner {
+    display: inline-block;
+    width: 12px; height: 12px;
+    border: 2px solid #0003;
+    border-top-color: #000;
+    border-radius: 50%;
+    animation: spin 0.6s linear infinite;
+    vertical-align: middle;
+    margin-right: 6px;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* ── ERROR ── */
+  .error-box {
+    background: #ff3e5e18;
+    border: 1px solid #ff3e5e40;
+    border-radius: 3px;
+    padding: 10px 14px;
+    color: var(--danger);
+    font-size: 11px;
+    margin-top: 14px;
+    display: none;
+  }
+  .error-box.show { display: block; }
+
+  /* ── FOOTER ── */
+  footer {
+    margin-top: 50px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 10px;
+    color: var(--muted);
+    letter-spacing: 0.08em;
+  }
+  footer a { color: var(--label); text-decoration: none; }
+  footer a:hover { color: var(--accent); }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <div>
+      <div class="logo">CIPHER<span>_</span></div>
+      <div style="font-size:10px;color:var(--label);letter-spacing:.1em;margin-top:4px;">
+        AES-256-GCM · authenticated encryption
+      </div>
+    </div>
+    <div class="badge">OPERATIONAL</div>
+  </header>
+
+  <div class="grid">
+
+    <!-- ══ ENCRYPT ══ -->
+    <div class="panel encrypt">
+      <div class="panel-head">
+        <div class="icon">🔒</div>
+        <div>
+          <div class="panel-title">Encrypt</div>
+          <div class="panel-sub">plaintext → ciphertext + key + nonce</div>
+        </div>
+      </div>
+      <div class="panel-body">
+        <div class="field">
+          <label>Plaintext</label>
+          <textarea id="plaintext" placeholder="Enter message to encrypt…" spellcheck="false"></textarea>
+        </div>
+        <button class="btn-primary" id="encryptBtn" onclick="doEncrypt()">
+          Encrypt
+        </button>
+
+        <div class="error-box" id="encryptError"></div>
+
+        <div class="output-group" id="encryptOutput">
+          <hr class="output-divider">
+
+          <div class="field">
+            <div class="output-label-row">
+              <label style="margin:0">Key</label>
+              <button class="btn-copy" onclick="copyField('outKey', this)">copy</button>
+            </div>
+            <div class="output-value" id="outKey">—</div>
+          </div>
+
+          <div class="field">
+            <div class="output-label-row">
+              <label style="margin:0">Nonce</label>
+              <button class="btn-copy" onclick="copyField('outNonce', this)">copy</button>
+            </div>
+            <div class="output-value" id="outNonce">—</div>
+          </div>
+
+          <div class="field">
+            <div class="output-label-row">
+              <label style="margin:0">Ciphertext</label>
+              <button class="btn-copy" onclick="copyField('outCipher', this)">copy</button>
+            </div>
+            <div class="output-value" id="outCipher">—</div>
+          </div>
+
+          <button class="btn-transfer" onclick="transferToDecrypt()">
+            → Transfer to Decrypt
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ══ DECRYPT ══ -->
+    <div class="panel decrypt">
+      <div class="panel-head">
+        <div class="icon">🔓</div>
+        <div>
+          <div class="panel-title">Decrypt</div>
+          <div class="panel-sub">key + nonce + ciphertext → plaintext</div>
+        </div>
+      </div>
+      <div class="panel-body">
+        <div class="field">
+          <label>Key</label>
+          <input type="text" id="inKey" placeholder="Paste hex key…" spellcheck="false">
+        </div>
+        <div class="field">
+          <label>Nonce</label>
+          <input type="text" id="inNonce" placeholder="Paste hex nonce…" spellcheck="false">
+        </div>
+        <div class="field">
+          <label>Ciphertext</label>
+          <textarea id="inCipher" placeholder="Paste hex ciphertext…" spellcheck="false" style="min-height:68px"></textarea>
+        </div>
+        <button class="btn-primary" id="decryptBtn" onclick="doDecrypt()">
+          Decrypt
+        </button>
+
+        <div class="error-box" id="decryptError"></div>
+
+        <div class="output-group" id="decryptOutput">
+          <hr class="output-divider">
+          <div class="field">
+            <div class="output-label-row">
+              <label style="margin:0">Plaintext</label>
+              <button class="btn-copy" onclick="copyField('outPlain', this)">copy</button>
+            </div>
+            <div class="output-value" id="outPlain" style="color:var(--success)">—</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+  <footer>
+    <span>AES-256-GCM &middot; keys generated server-side &middot; not persisted</span>
+    <span>built by <a href="https://github.com/Variosity" target="_blank">@Variosity</a></span>
+  </footer>
+
+</div>
+
+<script>
+  async function doEncrypt() {
+    const plaintext = document.getElementById('plaintext').value.trim();
+    const errBox = document.getElementById('encryptError');
+    errBox.classList.remove('show');
+
+    if (!plaintext) {
+      showError(errBox, 'Plaintext is required.');
+      return;
+    }
+
+    const btn = document.getElementById('encryptBtn');
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner"></span>Encrypting…';
+
+    try {
+      const res = await fetch('/encrypt', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ Plaintext: plaintext })
+      });
+
+      if (!res.ok) throw new Error(`Server returned ${res.status}`);
+      const data = await res.json();
+
+      document.getElementById('outKey').textContent    = data.Key;
+      document.getElementById('outNonce').textContent  = data.Nonce;
+      document.getElementById('outCipher').textContent = data.Ciphertext;
+
+      document.getElementById('encryptOutput').classList.add('visible');
+    } catch (e) {
+      showError(errBox, e.message || 'Encryption failed. Is the server running?');
+    } finally {
+      btn.disabled = false;
+      btn.innerHTML = 'Encrypt';
+    }
+  }
+
+  async function doDecrypt() {
+    const key        = document.getElementById('inKey').value.trim();
+    const nonce      = document.getElementById('inNonce').value.trim();
+    const ciphertext = document.getElementById('inCipher').value.trim();
+    const errBox     = document.getElementById('decryptError');
+    errBox.classList.remove('show');
+
+    if (!key || !nonce || !ciphertext) {
+      showError(errBox, 'Key, nonce, and ciphertext are all required.');
+      return;
+    }
+
+    const btn = document.getElementById('decryptBtn');
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner"></span>Decrypting…';
+
+    try {
+      const res = await fetch('/decrypt', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ Key: key, Nonce: nonce, Ciphertext: ciphertext })
+      });
+
+      if (!res.ok) throw new Error(`Server returned ${res.status}`);
+      const data = await res.json();
+
+      document.getElementById('outPlain').textContent = data.Plaintext;
+      document.getElementById('decryptOutput').classList.add('visible');
+    } catch (e) {
+      showError(errBox, e.message || 'Decryption failed. Check your key and ciphertext.');
+    } finally {
+      btn.disabled = false;
+      btn.innerHTML = 'Decrypt';
+    }
+  }
+
+  function transferToDecrypt() {
+    document.getElementById('inKey').value    = document.getElementById('outKey').textContent;
+    document.getElementById('inNonce').value  = document.getElementById('outNonce').textContent;
+    document.getElementById('inCipher').value = document.getElementById('outCipher').textContent;
+
+    document.querySelector('.decrypt').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    document.getElementById('inKey').focus();
+  }
+
+  function copyField(id, btn) {
+    const text = document.getElementById(id).textContent;
+    navigator.clipboard.writeText(text).then(() => {
+      const orig = btn.textContent;
+      btn.textContent = 'copied ✓';
+      btn.classList.add('copied');
+      setTimeout(() => {
+        btn.textContent = orig;
+        btn.classList.remove('copied');
+      }, 1800);
+    });
+  }
+
+  function showError(el, msg) {
+    el.textContent = '⚠ ' + msg;
+    el.classList.add('show');
+  }
+
+  // Enter key submits encrypt
+  document.getElementById('plaintext').addEventListener('keydown', e => {
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) doEncrypt();
+  });
+</script>
+</body>
+</html>
