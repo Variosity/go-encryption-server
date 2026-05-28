@@ -1,3 +1,3 @@
-module github.com/Variosity/go-encryption-server
+module github.com/Variosity/go-aes-server
 
 go 1.26.2
